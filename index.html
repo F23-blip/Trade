@@ -666,6 +666,38 @@
     .totale .v { font-size: 32px; }
     .movimenti-grid { grid-template-columns: repeat(3, 1fr); }
   }
+
+  /* ---- gruppo posizioni chiuse ---- */
+  .gruppo-testa {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 10px;
+    cursor: pointer;
+  }
+  .gruppo-testa:hover .nome { color: var(--gold); }
+  .gruppo-testa:focus-visible {
+    outline: 2px solid var(--gold);
+    outline-offset: 2px;
+    border-radius: 6px;
+  }
+  .gruppo.aperto > .gruppo-testa .riga-chevron { transform: rotate(90deg); color: var(--gold); }
+  .gruppo-corpo {
+    display: grid;
+    grid-template-rows: 0fr;
+    transition: grid-template-rows 0.28s ease;
+  }
+  .gruppo.aperto > .gruppo-corpo { grid-template-rows: 1fr; }
+  .gruppo-inner { overflow: hidden; }
+  .gruppo-lista {
+    list-style: none;
+    margin: 10px 0 0;
+    padding: 0 0 0 10px;
+    border-top: 1px dashed var(--line);
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .gruppo-corpo { transition: none; }
+  }
 </style>
 </head>
 <body>
@@ -1219,6 +1251,10 @@
     els.ribbon.innerHTML = '';
     els.righe.innerHTML = '';
 
+    // posizioni chiuse: raccolte qui e mostrate in un unico gruppo comprimibile
+    const chiuse = [];
+    let totaleChiuse = 0;
+
     righe.forEach((r) => {
       // ---- posizione chiusa: mostra il risultato realizzato, niente barra/percentuale ----
       if (r.chiusa) {
@@ -1251,7 +1287,8 @@
         liC.addEventListener('keydown', (e) => {
           if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggleRiga(liC); }
         });
-        els.righe.appendChild(liC);
+        chiuse.push(liC);
+        totaleChiuse += risultato;
         return;
       }
 
@@ -1305,6 +1342,41 @@
         bar.style.width = Math.min(pct, 100) + '%';
       });
     });
+
+    // ---- gruppo "Posizioni chiuse" (chiuso di default) ----
+    if (chiuse.length) {
+      const clsG = totaleChiuse > 0 ? 'positivo' : (totaleChiuse < 0 ? 'negativo' : '');
+      const g = document.createElement('li');
+      g.className = 'gruppo';
+      g.innerHTML = `
+        <div class="gruppo-testa" role="button" tabindex="0" aria-expanded="false">
+          <div class="riga-nome">
+            <span class="riga-chevron">
+              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="m9 6 6 6-6 6"/></svg>
+            </span>
+            <span class="tag chiusa">CHIUSE</span>
+            <span class="nome">Posizioni chiuse (${chiuse.length})</span>
+          </div>
+          <div class="riga-numeri">
+            <span class="investito ${clsG}">${totaleChiuse > 0 ? '+' : ''}${formatEuro(totaleChiuse)}</span>
+          </div>
+        </div>
+        <div class="gruppo-corpo"><div class="gruppo-inner"><ul class="gruppo-lista"></ul></div></div>
+      `;
+      const lista = g.querySelector('.gruppo-lista');
+      chiuse.forEach(li => lista.appendChild(li));
+
+      const testa = g.querySelector('.gruppo-testa');
+      const toggleGruppo = () => {
+        const aperto = g.classList.toggle('aperto');
+        testa.setAttribute('aria-expanded', aperto ? 'true' : 'false');
+      };
+      testa.addEventListener('click', toggleGruppo);
+      testa.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggleGruppo(); }
+      });
+      els.righe.appendChild(g);
+    }
   }
 
   const formatData = (dataStr) => {
