@@ -910,7 +910,8 @@
   };
 
   // Card P&L realizzato: usa il dettaglio fiscale del server (netto tasse);
-  // se non c'è (cache vecchia) ripiega sul calcolo lordo dalle posizioni chiuse.
+  // include le posizioni chiuse e le vendite parziali sui titoli ancora aperti.
+  // Se non c'è (cache vecchia) ripiega sul calcolo lordo dalle posizioni chiuse.
   function costruisciCardRealizzato(fiscale) {
     const re = fiscale && fiscale.realizzato;
     if (re && Array.isArray(re.posizioni) && re.posizioni.length) {
@@ -921,13 +922,13 @@
       ];
       return {
         tipo: 'REALIZZATO',
-        unita: 'pos. chiuse',
+        unita: 'strumenti',
         conteggio: re.posizioni.length,
         totale: re.netto,
         operazioni: sintesi.concat(re.posizioni.map(p => ({
           data: p.data,
           importo: p.netto,
-          descrizione: p.strumento + (p.tasse ? ' (tasse ' + formatEuro(p.tasse) + ')' : '')
+          descrizione: p.strumento + (p.parziale ? ' (parziale)' : '') + (p.tasse ? ' (tasse ' + formatEuro(p.tasse) + ')' : '')
         })))
       };
     }
@@ -1329,7 +1330,7 @@
           </div>
         </div>
         <div class="riga-bar"><span style="background:${colore}"></span></div>
-        <div class="riga-meta">${r.nOp || 0} op · qty ${Number(r.quantita || 0).toLocaleString('it-IT', { maximumFractionDigits: 4 })} · pmz ${formatEuro(r.prezzoMedio)}</div>
+        <div class="riga-meta">${r.nOp || 0} op · qty ${Number(r.quantita || 0).toLocaleString('it-IT', { maximumFractionDigits: 4 })} · pmz ${formatEuro(r.prezzoMedio)}${r.realizzato ? ' · realizzato ' + (r.realizzato > 0 ? '+' : '') + formatEuro(r.realizzato) : ''}</div>
         <div class="dettagli"><div class="dettagli-inner"><ul>${renderOperazioni(operazioni)}</ul></div></div>
       `;
       li.addEventListener('click', () => toggleRiga(li));
