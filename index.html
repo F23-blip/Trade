@@ -513,6 +513,9 @@
     font-size: 12.5px;
     color: var(--muted);
   }
+  /* seconda riga: guadagno stile Trade Republic (più piccola e vicina alla prima) */
+  .guadagno-wrap.secondario { margin-top: 6px; }
+  .guadagno-wrap.secondario .v { font-size: 17px; }
 
   #chartWrap { margin-top: 14px; }
   #chartWrap svg { display: block; width: 100%; height: auto; }
@@ -755,9 +758,15 @@
     </div>
 
     <div class="guadagno-wrap" id="guadagnoWrap" style="display:none;">
-      <span class="k">Guadagno attuale</span>
+      <span class="k">Guadagno titoli</span>
       <span class="v" id="guadagnoValore">€ 0</span>
       <span class="guadagno-pct" id="guadagnoPct"></span>
+    </div>
+
+    <div class="guadagno-wrap secondario" id="guadagnoTRWrap" style="display:none;">
+      <span class="k">Guadagno stile Trade Republic</span>
+      <span class="v" id="guadagnoTRValore">€ 0</span>
+      <span class="guadagno-pct" id="guadagnoTRPct"></span>
     </div>
 
     <div id="chartWrap"></div>
@@ -833,6 +842,9 @@
     guadagnoWrap: document.getElementById('guadagnoWrap'),
     guadagnoValore: document.getElementById('guadagnoValore'),
     guadagnoPct: document.getElementById('guadagnoPct'),
+    guadagnoTRWrap: document.getElementById('guadagnoTRWrap'),
+    guadagnoTRValore: document.getElementById('guadagnoTRValore'),
+    guadagnoTRPct: document.getElementById('guadagnoTRPct'),
     chartWrap: document.getElementById('chartWrap'),
     btnElencoValori: document.getElementById('btnElencoValori'),
     elencoAndamento: document.getElementById('elencoAndamento'),
@@ -1034,12 +1046,35 @@
     }).join('');
   }
 
+  // Guadagno "stile Trade Republic": valore dell'ultimo snapshot meno il totale
+  // investito CORRENTE, più l'effetto di tasse e proventi calcolato dal server.
+  // Percentuale calcolata sul costo comprensivo di quell'effetto.
+  function renderGuadagnoTR(ultimo) {
+    const extra = ultimoRiepilogo && ultimoRiepilogo.extraTR;
+    if (!extra || typeof extra.effetto !== 'number' || !ultimo) {
+      els.guadagnoTRWrap.style.display = 'none';
+      return;
+    }
+    const investito = Number(ultimoRiepilogo.totaleInvestito) || Number(ultimo.totaleInvestito) || 0;
+    const costoTR = investito - extra.effetto; // effetto negativo = costo più alto
+    const guadagnoTR = (Number(ultimo.valorePortafoglio) || 0) - costoTR;
+    const pctTR = costoTR !== 0 ? guadagnoTR / costoTR : 0;
+
+    const cls = guadagnoTR > 0 ? 'positivo' : (guadagnoTR < 0 ? 'negativo' : '');
+    els.guadagnoTRWrap.style.display = 'flex';
+    els.guadagnoTRValore.textContent = (guadagnoTR > 0 ? '+' : '') + formatEuro(guadagnoTR);
+    els.guadagnoTRValore.className = 'v ' + cls;
+    els.guadagnoTRPct.textContent = (pctTR >= 0 ? '+' : '') +
+      (pctTR * 100).toLocaleString('it-IT', { maximumFractionDigits: 1 }) + '%';
+  }
+
   function renderAndamento(andamento) {
     const punti = Array.isArray(andamento) ? andamento : [];
     ultimoAndamento = punti;
 
     if (punti.length === 0) {
       els.guadagnoWrap.style.display = 'none';
+      els.guadagnoTRWrap.style.display = 'none';
       els.chartWrap.innerHTML = '';
       els.btnElencoValori.style.display = 'none';
       els.elencoAndamento.style.display = 'none';
@@ -1056,6 +1091,8 @@
     els.guadagnoValore.className = 'v ' + classeSegno;
     els.guadagnoPct.textContent = (ultimo.guadagnoPct >= 0 ? '+' : '') +
       (ultimo.guadagnoPct * 100).toLocaleString('it-IT', { maximumFractionDigits: 1 }) + '%';
+
+    renderGuadagnoTR(ultimo);
 
     els.btnElencoValori.style.display = 'inline-block';
     els.elencoAndamento.innerHTML = punti.slice().reverse().map(p => {
