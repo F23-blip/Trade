@@ -91,26 +91,46 @@
   // ---------- UI ----------
   const eur = (n) => (Number(n) || 0).toLocaleString('it-IT', { style: 'currency', currency: 'EUR', maximumFractionDigits: 2 });
   const sgn = (n) => (n > 0 ? '+' : '') + eur(n);
+  const pct = (n) => (n >= 0 ? '+' : '') + (n * 100).toLocaleString('it-IT', { maximumFractionDigits: 1 }) + '%';
   const cls = (n) => (n > 0.005 ? 'positivo' : n < -0.005 ? 'negativo' : '');
+  let aperto = false; // dettaglio del netto aperto/chiuso
 
   function css() {
     if (document.getElementById('nettoCss')) return;
     const s = document.createElement('style');
     s.id = 'nettoCss';
     s.textContent = `
+      #guadagnoWrap, #guadagnoTRWrap { display: none !important; }
       .netto-box{margin-top:28px}
-      .netto-hero{display:flex;align-items:baseline;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-top:8px;padding:14px;background:var(--panel);border:1px solid var(--line);border-radius:var(--radius)}
-      .netto-hero .k{font-size:13px;color:var(--muted)}
-      .netto-hero .v{font-family:'Space Grotesk',sans-serif;font-weight:700;font-size:26px}
-      .netto-hero .v.positivo,.netto-riga b.positivo{color:var(--gain)}
-      .netto-hero .v.negativo,.netto-riga b.negativo{color:var(--err)}
-      .netto-hero .sub2{width:100%;font-family:'IBM Plex Mono',monospace;font-size:11.5px;color:var(--muted)}
-      .netto-lista{list-style:none;margin:10px 0 0;padding:0}
+      .netto-card{margin-top:8px;background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);padding:14px;cursor:pointer}
+      .netto-card:focus-visible{outline:2px solid var(--gold);outline-offset:2px}
+      .netto-top{display:flex;align-items:center;justify-content:space-between;gap:10px}
+      .netto-top .k{font-size:13px;color:var(--muted)}
+      .netto-top .num{display:flex;align-items:baseline;gap:10px}
+      .netto-top .v{font-family:'Space Grotesk',sans-serif;font-weight:700;font-size:22px}
+      .netto-top .p{font-family:'IBM Plex Mono',monospace;font-size:12px;color:var(--muted)}
+      .positivo{color:var(--gain)} .negativo{color:var(--err)}
+      .netto-chev{color:var(--muted);display:flex;transition:transform .25s ease}
+      .netto-card.aperta .netto-chev{transform:rotate(90deg);color:var(--gold)}
+      .netto-det{display:grid;grid-template-rows:0fr;transition:grid-template-rows .28s ease}
+      .netto-card.aperta .netto-det{grid-template-rows:1fr}
+      .netto-det-in{overflow:hidden}
+      .netto-lista{list-style:none;margin:12px 0 0;padding:0;border-top:1px dashed var(--line)}
       .netto-riga{display:flex;justify-content:space-between;gap:10px;padding:8px 0;border-bottom:1px solid var(--line);font-family:'IBM Plex Mono',monospace;font-size:12.5px}
       .netto-riga:last-child{border-bottom:none}
       .netto-riga span{color:var(--muted)}
       .netto-riga.sep{border-top:1px dashed var(--line);margin-top:4px}
       .netto-nota{margin-top:8px;font-size:11.5px;color:var(--muted);line-height:1.5}
+      .conf-riga{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:16px}
+      .conf-cella{min-width:0}
+      .conf-cella .k{font-size:11px;color:var(--muted);white-space:nowrap}
+      .conf-cella .v{font-family:'Space Grotesk',sans-serif;font-weight:700;font-size:17px;white-space:nowrap}
+      .conf-cella .p{font-family:'IBM Plex Mono',monospace;font-size:11px;color:var(--muted)}
+      .conf-spiega{margin-top:10px;font-size:11.5px;color:var(--muted);line-height:1.55}
+      .conf-spiega p{margin:0 0 4px}
+      .conf-spiega b{font-weight:500}
+      @media (min-width:900px){.conf-cella .v{font-size:22px}}
+      @media (prefers-reduced-motion:reduce){.netto-chev,.netto-det{transition:none}}
     `;
     document.head.appendChild(s);
   }
@@ -126,73 +146,138 @@
     return b;
   }
 
+  function confBox() {
+    let c = document.getElementById('confBox');
+    if (c) return c;
+    c = document.createElement('div');
+    c.id = 'confBox';
+    const chart = document.getElementById('chartWrap');
+    chart.parentNode.insertBefore(c, chart);
+    return c;
+  }
+
+  function leggiCache() {
+    try { return JSON.parse(localStorage.getItem(LS_CACHE)); } catch (e) { return null; }
+  }
+
+  // Dati dell'ultima istantanea + guadagno "stile TR" (stessa formula della pagina)
+  function datiAndamento() {
+    const c = leggiCache();
+    const a = c && c.andamento;
+    if (!a || !a.length) return null;
+    const u = a[a.length - 1];
+    const v = Number(u.valorePortafoglio) || 0;
+    const out = { v, data: u.data, titoli: Number(u.guadagno) || 0, titoliPct: Number(u.guadagnoPct) || 0, tr: null, trPct: null };
+    const rie = c.riepilogo, extra = rie && rie.extraTR;
+    if (extra && typeof extra.effetto === 'number') {
+      const inv = Number(rie.totaleInvestito) || Number(u.totaleInvestito) || 0;
+      const costoTR = inv - extra.effetto;
+      out.tr = v - costoTR;
+      out.trPct = costoTR !== 0 ? out.tr / costoTR : 0;
+      out.effetto = extra.effetto;
+    }
+    return out;
+  }
+
+  function calcolaNetto(r, an) {
+    const man = parseFloat(localStorage.getItem(LS_SALDO));
+    const usaMan = !isNaN(man);
+    const cassa = usaMan ? man : r.cassa;
+    const diff = cassa - r.cassa;
+    const netto = an.v + cassa - r.versato;
+    return { usaMan, cassa, diff, netto, pct: r.versato ? netto / r.versato : 0, titoliPL: an.v - r.capitaleInTitoli };
+  }
+
   function render() {
     css();
     const r = calcola();
+    const an = datiAndamento();
+    renderNetto(r, an);
+    renderConfronto(r, an);
+  }
+
+  // ---- 1) riga unica "Risultato netto", clic = dettaglio ----
+  function renderNetto(r, an) {
     const b = box();
     if (!r) {
       b.innerHTML = '<div class="ribbon-label"><span>RISULTATO NETTO</span></div>' +
         '<div class="vuoto" style="margin-top:8px">Carica l\'estratto CSV (anche quello completo) per calcolare il netto.</div>';
       return;
     }
-    const pv = valorePortafoglio();
-    const man = parseFloat(localStorage.getItem(LS_SALDO));
-    const usaMan = !isNaN(man);
-    const cassa = usaMan ? man : r.cassa;
-    const diff = cassa - r.cassa; // movimenti non presenti nel CSV
-    const righeBase =
-      `<li class="netto-riga"><span>Totale versato (bonifici)</span><b>${eur(r.versato)}</b></li>` +
-      `<li class="netto-riga"><span>Saldo cassa ${usaMan ? '(reale, inserito da te)' : '(da CSV)'}</span><b>${eur(cassa)}</b></li>`;
-    const btnSaldo = `<button class="btn-mini" id="nettoSaldoBtn" type="button" style="margin-top:10px">${usaMan ? 'Modifica / rimuovi saldo reale' : 'Imposta saldo reale'}</button>`;
-
-    if (!pv) {
-      b.innerHTML = `<div class="ribbon-label"><span>RISULTATO NETTO</span></div>
-        <ul class="netto-lista">${righeBase}</ul>
-        <div class="netto-nota">Aggiungi un valore in ANDAMENTO (valore totale attuale del portafoglio) per ottenere il netto.</div>${btnSaldo}`;
-      collegaBtn();
+    if (!an) {
+      b.innerHTML = '<div class="ribbon-label"><span>RISULTATO NETTO</span></div>' +
+        '<div class="vuoto" style="margin-top:8px">Aggiungi un valore in ANDAMENTO (valore attuale del portafoglio) per ottenere il netto.</div>';
       return;
     }
-
-    const netto = pv.v + cassa - r.versato;
-    const nettoPct = r.versato ? netto / r.versato : 0;
-    const titoliPL = pv.v - r.capitaleInTitoli;          // plus/minus titoli (realizzate + latenti) al lordo costi
+    const n = calcolaNetto(r, an);
+    const righe = [
+      ['Totale versato (bonifici)', eur(r.versato), ''],
+      ['Saldo cassa ' + (n.usaMan ? '(reale, inserito da te)' : '(da CSV)'), eur(n.cassa), ''],
+      ['Valore portafoglio', eur(an.v), ''],
+      ['Titoli (plus/minus, lordo)', sgn(n.titoliPL), cls(n.titoliPL), true],
+      ['Dividendi + interessi', sgn(r.proventi), cls(r.proventi)],
+      ['Commissioni', sgn(r.fee), cls(r.fee)],
+      ['Tasse', sgn(r.tasse), cls(r.tasse)],
+      ['Pagamenti con carta', sgn(r.carte), cls(r.carte)]
+    ];
+    if (Math.abs(n.diff) > 0.005) righe.push(['Altre differenze (non nel CSV)', sgn(n.diff), cls(n.diff)]);
 
     b.innerHTML = `
-      <div class="ribbon-label"><span>RISULTATO NETTO</span></div>
-      <div class="netto-hero">
-        <span class="k">Guadagno / perdita netta (carte incluse)</span>
-        <span class="v ${cls(netto)}">${sgn(netto)}</span>
-        <span class="sub2">${(nettoPct >= 0 ? '+' : '') + (nettoPct * 100).toLocaleString('it-IT', { maximumFractionDigits: 2 })}% sul versato · valore portafoglio al ${pv.data ? new Date(pv.data).toLocaleDateString('it-IT') : '—'}</span>
-      </div>
-      <ul class="netto-lista">
-        ${righeBase}
-        <li class="netto-riga"><span>Valore portafoglio</span><b>${eur(pv.v)}</b></li>
-        <li class="netto-riga sep"><span>Titoli (plus/minus, lordo)</span><b class="${cls(titoliPL)}">${sgn(titoliPL)}</b></li>
-        <li class="netto-riga"><span>Dividendi + interessi</span><b class="${cls(r.proventi)}">${sgn(r.proventi)}</b></li>
-        <li class="netto-riga"><span>Commissioni</span><b class="${cls(r.fee)}">${sgn(r.fee)}</b></li>
-        <li class="netto-riga"><span>Tasse</span><b class="${cls(r.tasse)}">${sgn(r.tasse)}</b></li>
-        <li class="netto-riga"><span>Pagamenti con carta</span><b class="${cls(r.carte)}">${sgn(r.carte)}</b></li>
-        ${Math.abs(diff) > 0.005 ? `<li class="netto-riga"><span>Altre differenze (non nel CSV)</span><b class="${cls(diff)}">${sgn(diff)}</b></li>` : ''}
-        
-      </ul>
-      <div class="netto-nota">Netto = valore portafoglio + saldo cassa − versato. Basato su ${r.n} movimenti caricati da questo browser.</div>${btnSaldo}`;
-    collegaBtn();
-  }
+      <div class="netto-card${aperto ? ' aperta' : ''}" id="nettoCard" role="button" tabindex="0" aria-expanded="${aperto}">
+        <div class="netto-top">
+          <span class="k">Risultato netto (carte incluse)</span>
+          <span class="num"><span class="v ${cls(n.netto)}">${sgn(n.netto)}</span><span class="p">${pct(n.pct)}</span>
+            <span class="netto-chev"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="m9 6 6 6-6 6"/></svg></span></span>
+        </div>
+        <div class="netto-det"><div class="netto-det-in">
+          <ul class="netto-lista">${righe.map(x => `<li class="netto-riga${x[3] ? ' sep' : ''}"><span>${x[0]}</span><b class="${x[2]}">${x[1]}</b></li>`).join('')}</ul>
+          <div class="netto-nota">Netto = valore portafoglio + saldo cassa − versato · valore al ${an.data ? new Date(an.data).toLocaleDateString('it-IT') : '—'} · ${r.n} movimenti caricati da questo browser.</div>
+          <button class="btn-mini" id="nettoSaldoBtn" type="button" style="margin-top:10px">${n.usaMan ? 'Modifica / rimuovi saldo reale' : 'Imposta saldo reale'}</button>
+        </div></div>
+      </div>`;
 
-  function collegaBtn() {
-    const bt = document.getElementById('nettoSaldoBtn');
-    if (!bt) return;
-    bt.addEventListener('click', () => {
+    const card = document.getElementById('nettoCard');
+    const toggle = () => { aperto = card.classList.toggle('aperta'); card.setAttribute('aria-expanded', aperto); };
+    card.addEventListener('click', (e) => { if (e.target.closest('#nettoSaldoBtn')) return; toggle(); });
+    card.addEventListener('keydown', (e) => { if ((e.key === 'Enter' || e.key === ' ') && e.target === card) { e.preventDefault(); toggle(); } });
+    document.getElementById('nettoSaldoBtn').addEventListener('click', () => {
       const att = localStorage.getItem(LS_SALDO) || '';
       const v = prompt('Saldo cassa reale su Trade Republic (€). Lascia vuoto per usare quello calcolato dal CSV.', att);
       if (v === null) return;
-      const n = parseFloat(v.replace(',', '.'));
-      try {
-        if (v.trim() === '' || isNaN(n)) localStorage.removeItem(LS_SALDO);
-        else localStorage.setItem(LS_SALDO, String(n));
-      } catch (e) {}
+      const x = parseFloat(v.replace(',', '.'));
+      try { if (v.trim() === '' || isNaN(x)) localStorage.removeItem(LS_SALDO); else localStorage.setItem(LS_SALDO, String(x)); } catch (err) {}
       render();
     });
+  }
+
+  // ---- 2) ANDAMENTO: tre valori su una riga + spiegazione delle differenze ----
+  function renderConfronto(r, an) {
+    const c = confBox();
+    if (!an) { c.innerHTML = ''; return; }
+    const n = r ? calcolaNetto(r, an) : null;
+
+    const cella = (k, v, p) => `<div class="conf-cella"><div class="k">${k}</div><div class="v ${cls(v)}">${v === null ? '—' : sgn(v)}</div><div class="p">${p === null ? '&nbsp;' : pct(p)}</div></div>`;
+    let h = '<div class="conf-riga">' +
+      cella('Titoli', an.titoli, an.titoliPct) +
+      cella('Stile Trade Republic', an.tr, an.trPct) +
+      cella('Netto (carte incluse)', n ? n.netto : null, n ? n.pct : null) +
+      '</div><div class="conf-spiega">';
+
+    h += '<p><b>Titoli</b>: valore del portafoglio meno quanto hai investito nei titoli ancora in portafoglio.</p>';
+    if (an.tr !== null) {
+      const d1 = an.tr - an.titoli;
+      h += `<p><b>Stile TR</b> = Titoli ${sgn(d1)}: effetto di tasse e proventi.</p>`;
+      if (n) {
+        const d2 = n.netto - an.tr;
+        const altri = d2 - r.fee - r.carte;
+        h += `<p><b>Netto</b> = Stile TR ${sgn(d2)}: commissioni ${sgn(r.fee)}, pagamenti con carta ${sgn(r.carte)}` +
+             `, altri effetti ${sgn(altri)} (soprattutto utili già incassati con le vendite).</p>`;
+      }
+    } else if (n) {
+      h += `<p><b>Netto</b> = Titoli ${sgn(n.netto - an.titoli)}: tasse, proventi, commissioni, carte e utili già incassati con le vendite.</p>`;
+    }
+    if (!n) h += '<p>Il netto compare dopo aver caricato il CSV.</p>';
+    c.innerHTML = h + '</div>';
   }
 
   // ---------- aggancio alla pagina ----------
