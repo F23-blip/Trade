@@ -101,7 +101,8 @@
     s.id = 'nettoCss';
     s.textContent = `
       #guadagnoWrap, #guadagnoTRWrap { display: none !important; }
-      .netto-box{margin-top:28px}
+      .movimento.netto-mov{background:rgba(201,162,75,0.10);border-color:var(--gold)}
+      .movimento.netto-mov .m-label{color:var(--gold)}
       .netto-card{margin-top:8px;background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);padding:14px;cursor:pointer}
       .netto-card:focus-visible{outline:2px solid var(--gold);outline-offset:2px}
       .netto-top{display:flex;align-items:center;justify-content:space-between;gap:10px}
@@ -196,51 +197,67 @@
     renderConfronto(r, an);
   }
 
-  // ---- 1) riga unica "Risultato netto", clic = dettaglio ----
+  // ---- 1) card "Risultato netto" nella griglia dei movimenti, accanto alle Tasse pagate ----
   function renderNetto(r, an) {
-    const b = box();
+    const grid = document.getElementById('movimentiGrid');
+    const old = document.getElementById('nettoCard');
+    if (old) old.remove();
+    const vecchio = document.getElementById('nettoBox');
+    if (vecchio) vecchio.remove();
+    if (!grid) return;
+
+    const card = document.createElement('div');
+    card.id = 'nettoCard';
+    card.className = 'movimento netto-mov' + (aperto ? ' aperta' : '');
+    card.tabIndex = 0;
+    card.setAttribute('role', 'button');
+    card.setAttribute('aria-expanded', aperto ? 'true' : 'false');
+
+    let valore = '—', classe = '', sub = '', dettaglio = '';
     if (!r) {
-      b.innerHTML = '<div class="ribbon-label"><span>RISULTATO NETTO</span></div>' +
-        '<div class="vuoto" style="margin-top:8px">Carica l\'estratto CSV (anche quello completo) per calcolare il netto.</div>';
-      return;
+      sub = 'carica il CSV';
+      dettaglio = '<div class="netto-nota">Carica l\'estratto CSV (anche quello completo) per calcolare il netto.</div>';
+    } else if (!an) {
+      sub = 'manca il valore portafoglio';
+      dettaglio = '<div class="netto-nota">Aggiungi un valore in ANDAMENTO (valore attuale del portafoglio) per ottenere il netto.</div>';
+    } else {
+      const n = calcolaNetto(r, an);
+      valore = sgn(n.netto); classe = cls(n.netto);
+      sub = 'carte incluse · ' + pct(n.pct);
+      const righe = [
+        ['Totale versato (bonifici)', eur(r.versato), ''],
+        ['Saldo cassa ' + (n.usaMan ? '(reale, inserito da te)' : '(da CSV)'), eur(n.cassa), ''],
+        ['Valore portafoglio', eur(an.v), ''],
+        ['Titoli (plus/minus, lordo)', sgn(n.titoliPL), cls(n.titoliPL), true],
+        ['Dividendi + interessi', sgn(r.proventi), cls(r.proventi)],
+        ['Commissioni', sgn(r.fee), cls(r.fee)],
+        ['Tasse', sgn(r.tasse), cls(r.tasse)],
+        ['Pagamenti con carta', sgn(r.carte), cls(r.carte)]
+      ];
+      if (Math.abs(n.diff) > 0.005) righe.push(['Altre differenze (non nel CSV)', sgn(n.diff), cls(n.diff)]);
+      dettaglio = `<ul class="netto-lista">${righe.map(x => `<li class="netto-riga${x[3] ? ' sep' : ''}"><span>${x[0]}</span><b class="${x[2]}">${x[1]}</b></li>`).join('')}</ul>
+        <div class="netto-nota">Netto = valore portafoglio + saldo cassa − versato · valore al ${an.data ? new Date(an.data).toLocaleDateString('it-IT') : '—'} · ${r.n} movimenti caricati da questo browser.</div>
+        <button class="btn-mini" id="nettoSaldoBtn" type="button" style="margin-top:10px">${n.usaMan ? 'Modifica / rimuovi saldo reale' : 'Imposta saldo reale'}</button>`;
     }
-    if (!an) {
-      b.innerHTML = '<div class="ribbon-label"><span>RISULTATO NETTO</span></div>' +
-        '<div class="vuoto" style="margin-top:8px">Aggiungi un valore in ANDAMENTO (valore attuale del portafoglio) per ottenere il netto.</div>';
-      return;
-    }
-    const n = calcolaNetto(r, an);
-    const righe = [
-      ['Totale versato (bonifici)', eur(r.versato), ''],
-      ['Saldo cassa ' + (n.usaMan ? '(reale, inserito da te)' : '(da CSV)'), eur(n.cassa), ''],
-      ['Valore portafoglio', eur(an.v), ''],
-      ['Titoli (plus/minus, lordo)', sgn(n.titoliPL), cls(n.titoliPL), true],
-      ['Dividendi + interessi', sgn(r.proventi), cls(r.proventi)],
-      ['Commissioni', sgn(r.fee), cls(r.fee)],
-      ['Tasse', sgn(r.tasse), cls(r.tasse)],
-      ['Pagamenti con carta', sgn(r.carte), cls(r.carte)]
-    ];
-    if (Math.abs(n.diff) > 0.005) righe.push(['Altre differenze (non nel CSV)', sgn(n.diff), cls(n.diff)]);
 
-    b.innerHTML = `
-      <div class="netto-card${aperto ? ' aperta' : ''}" id="nettoCard" role="button" tabindex="0" aria-expanded="${aperto}">
-        <div class="netto-top">
-          <span class="k">Risultato netto (carte incluse)</span>
-          <span class="num"><span class="v ${cls(n.netto)}">${sgn(n.netto)}</span><span class="p">${pct(n.pct)}</span>
-            <span class="netto-chev"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="m9 6 6 6-6 6"/></svg></span></span>
+    card.innerHTML = `
+      <div class="m-top">
+        <div>
+          <div class="m-label">Risultato netto</div>
+          <div class="m-valore ${classe}">${valore}</div>
+          <div class="m-conteggio">${sub}</div>
         </div>
-        <div class="netto-det"><div class="netto-det-in">
-          <ul class="netto-lista">${righe.map(x => `<li class="netto-riga${x[3] ? ' sep' : ''}"><span>${x[0]}</span><b class="${x[2]}">${x[1]}</b></li>`).join('')}</ul>
-          <div class="netto-nota">Netto = valore portafoglio + saldo cassa − versato · valore al ${an.data ? new Date(an.data).toLocaleDateString('it-IT') : '—'} · ${r.n} movimenti caricati da questo browser.</div>
-          <button class="btn-mini" id="nettoSaldoBtn" type="button" style="margin-top:10px">${n.usaMan ? 'Modifica / rimuovi saldo reale' : 'Imposta saldo reale'}</button>
-        </div></div>
-      </div>`;
+        <span class="m-chevron"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="m9 6 6 6-6 6"/></svg></span>
+      </div>
+      <div class="dettagli-mov"><div class="dettagli-mov-inner">${dettaglio}</div></div>`;
 
-    const card = document.getElementById('nettoCard');
-    const toggle = () => { aperto = card.classList.toggle('aperta'); card.setAttribute('aria-expanded', aperto); };
+    const toggle = () => { aperto = card.classList.toggle('aperta'); card.setAttribute('aria-expanded', aperto ? 'true' : 'false'); };
     card.addEventListener('click', (e) => { if (e.target.closest('#nettoSaldoBtn')) return; toggle(); });
     card.addEventListener('keydown', (e) => { if ((e.key === 'Enter' || e.key === ' ') && e.target === card) { e.preventDefault(); toggle(); } });
-    document.getElementById('nettoSaldoBtn').addEventListener('click', () => {
+    grid.appendChild(card);
+
+    const btn = document.getElementById('nettoSaldoBtn');
+    if (btn) btn.addEventListener('click', () => {
       const att = localStorage.getItem(LS_SALDO) || '';
       const v = prompt('Saldo cassa reale su Trade Republic (€). Lascia vuoto per usare quello calcolato dal CSV.', att);
       if (v === null) return;
@@ -293,6 +310,8 @@
     });
 
     // il valore del portafoglio cambia quando la pagina aggiorna ANDAMENTO
+    const grid = document.getElementById('movimentiGrid');
+    if (grid) new MutationObserver(() => { if (!document.getElementById('nettoCard')) setTimeout(render, 30); }).observe(grid, { childList: true });
     const g = document.getElementById('guadagnoValore');
     if (g) new MutationObserver(() => setTimeout(render, 50)).observe(g, { childList: true, characterData: true, subtree: true });
   }
