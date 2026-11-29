@@ -122,7 +122,7 @@
       .netto-riga span{color:var(--muted)}
       .netto-riga.sep{border-top:1px dashed var(--line);margin-top:4px}
       .netto-nota{margin-top:8px;font-size:11.5px;color:var(--muted);line-height:1.5}
-      .alloc-leg{display:flex;justify-content:space-between;gap:12px;margin-top:8px;font-family:'IBM Plex Mono',monospace;font-size:12px}
+      .alloc-leg{display:flex;flex-wrap:wrap;justify-content:space-between;gap:6px 12px;margin-top:8px;font-family:'IBM Plex Mono',monospace;font-size:12px}
       .alloc-leg span{display:flex;align-items:center;gap:6px;color:var(--text)}
       .alloc-leg .dot{width:8px;height:8px;border-radius:50%;display:inline-block}
       .alloc-leg i{font-style:normal;color:var(--muted)}
@@ -272,20 +272,25 @@
     });
   }
 
-  // ---- ALLOCAZIONE: percentuale azioni / ETF sotto il nastro ----
+  // ---- ALLOCAZIONE: percentuale azioni / ETF sotto il nastro, riconciliata col totale investito ----
   function renderAllocazione() {
     const ribbon = document.getElementById('ribbon');
     if (!ribbon) return;
     let leg = document.getElementById('allocLegenda');
     const c = leggiCache();
-    const righe = ((c && c.riepilogo && c.riepilogo.righe) || []).filter(x => !x.chiusa);
-    let az = 0, etf = 0;
-    righe.forEach(x => {
+    const rie = c && c.riepilogo;
+    const tutte = (rie && rie.righe) || [];
+    let az = 0, etf = 0, chiuse = 0;
+    tutte.forEach(x => {
       const v = Number(x.investito) || 0;
-      if ((x.tipo || '').toUpperCase() === 'AZIONI') az += v; else etf += v;
+      if (x.chiusa) chiuse += v;
+      else if ((x.tipo || '').toUpperCase() === 'AZIONI') az += v;
+      else etf += v;
     });
-    const tot = az + etf;
+    // il totale della pagina è quello del server; se manca ripiego sulla somma delle righe
+    const tot = Number(rie && rie.totaleInvestito) || (az + etf + chiuse);
     if (!tot) { if (leg) leg.remove(); return; }
+    const resto = tot - az - etf; // quello che azioni + ETF non coprono
     if (!leg) {
       leg = document.createElement('div');
       leg.id = 'allocLegenda';
@@ -293,9 +298,13 @@
       ribbon.insertAdjacentElement('afterend', leg);
     }
     const p = (v) => (v / tot * 100).toLocaleString('it-IT', { maximumFractionDigits: 1 }) + '%';
-    leg.innerHTML =
-      `<span><span class="dot" style="background:var(--gold)"></span>Azioni ${p(az)} <i>${eur(az)}</i></span>` +
-      `<span><span class="dot" style="background:var(--gain)"></span>ETF ${p(etf)} <i>${eur(etf)}</i></span>`;
+    const voce = (col, nome, v) => `<span><span class="dot" style="background:${col}"></span>${nome} ${p(v)} <i>${eur(v)}</i></span>`;
+    let h = voce('var(--gold)', 'Azioni', az) + voce('var(--gain)', 'ETF', etf);
+    if (Math.abs(resto) > 0.005) {
+      const nome = Math.abs(resto - chiuse) < 0.02 ? 'Pos. chiuse' : 'Altro';
+      h += voce('var(--muted)', nome, resto);
+    }
+    leg.innerHTML = h;
   }
 
   // ---- 2) ANDAMENTO: tre valori su una riga + spiegazione delle differenze ----
