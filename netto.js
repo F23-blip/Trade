@@ -11,6 +11,7 @@
 (function () {
   const LS_TX = 'tr_netto_tx';
   const LS_CACHE = 'tr_cache_riepilogo';
+  const LS_SALDO = 'tr_netto_saldo'; // saldo cassa reale inserito a mano (opzionale)
 
   // ---------- CSV ----------
   function parseCSV(text) {
@@ -135,26 +136,31 @@
       return;
     }
     const pv = valorePortafoglio();
+    const man = parseFloat(localStorage.getItem(LS_SALDO));
+    const usaMan = !isNaN(man);
+    const cassa = usaMan ? man : r.cassa;
+    const diff = cassa - r.cassa; // movimenti non presenti nel CSV
     const righeBase =
       `<li class="netto-riga"><span>Totale versato (bonifici)</span><b>${eur(r.versato)}</b></li>` +
-      `<li class="netto-riga"><span>Saldo cassa (liquidità)</span><b>${eur(r.cassa)}</b></li>`;
+      `<li class="netto-riga"><span>Saldo cassa ${usaMan ? '(reale, inserito da te)' : '(da CSV)'}</span><b>${eur(cassa)}</b></li>`;
+    const btnSaldo = `<button class="btn-mini" id="nettoSaldoBtn" type="button" style="margin-top:10px">${usaMan ? 'Modifica / rimuovi saldo reale' : 'Imposta saldo reale'}</button>`;
 
     if (!pv) {
       b.innerHTML = `<div class="ribbon-label"><span>RISULTATO NETTO</span></div>
         <ul class="netto-lista">${righeBase}</ul>
-        <div class="netto-nota">Aggiungi un valore in ANDAMENTO (valore totale attuale del portafoglio) per ottenere il netto.</div>`;
+        <div class="netto-nota">Aggiungi un valore in ANDAMENTO (valore totale attuale del portafoglio) per ottenere il netto.</div>${btnSaldo}`;
+      collegaBtn();
       return;
     }
 
-    const netto = pv.v + r.cassa - r.versato;
+    const netto = pv.v + cassa - r.versato;
     const nettoPct = r.versato ? netto / r.versato : 0;
     const titoliPL = pv.v - r.capitaleInTitoli;          // plus/minus titoli (realizzate + latenti) al lordo costi
-    const nettoSenzaCarte = netto - r.carte;             // le carte sono spese, non perdite di investimento
 
     b.innerHTML = `
       <div class="ribbon-label"><span>RISULTATO NETTO</span></div>
       <div class="netto-hero">
-        <span class="k">Guadagno / perdita netta</span>
+        <span class="k">Guadagno / perdita netta (carte incluse)</span>
         <span class="v ${cls(netto)}">${sgn(netto)}</span>
         <span class="sub2">${(nettoPct >= 0 ? '+' : '') + (nettoPct * 100).toLocaleString('it-IT', { maximumFractionDigits: 2 })}% sul versato · valore portafoglio al ${pv.data ? new Date(pv.data).toLocaleDateString('it-IT') : '—'}</span>
       </div>
@@ -166,9 +172,27 @@
         <li class="netto-riga"><span>Commissioni</span><b class="${cls(r.fee)}">${sgn(r.fee)}</b></li>
         <li class="netto-riga"><span>Tasse</span><b class="${cls(r.tasse)}">${sgn(r.tasse)}</b></li>
         <li class="netto-riga"><span>Pagamenti con carta</span><b class="${cls(r.carte)}">${sgn(r.carte)}</b></li>
-        <li class="netto-riga sep"><span>Netto escluse spese carta</span><b class="${cls(nettoSenzaCarte)}">${sgn(nettoSenzaCarte)}</b></li>
+        ${Math.abs(diff) > 0.005 ? `<li class="netto-riga"><span>Altre differenze (non nel CSV)</span><b class="${cls(diff)}">${sgn(diff)}</b></li>` : ''}
+        
       </ul>
-      <div class="netto-nota">Netto = valore portafoglio + saldo cassa − versato. Basato su ${r.n} movimenti caricati da questo browser.</div>`;
+      <div class="netto-nota">Netto = valore portafoglio + saldo cassa − versato. Basato su ${r.n} movimenti caricati da questo browser.</div>${btnSaldo}`;
+    collegaBtn();
+  }
+
+  function collegaBtn() {
+    const bt = document.getElementById('nettoSaldoBtn');
+    if (!bt) return;
+    bt.addEventListener('click', () => {
+      const att = localStorage.getItem(LS_SALDO) || '';
+      const v = prompt('Saldo cassa reale su Trade Republic (€). Lascia vuoto per usare quello calcolato dal CSV.', att);
+      if (v === null) return;
+      const n = parseFloat(v.replace(',', '.'));
+      try {
+        if (v.trim() === '' || isNaN(n)) localStorage.removeItem(LS_SALDO);
+        else localStorage.setItem(LS_SALDO, String(n));
+      } catch (e) {}
+      render();
+    });
   }
 
   // ---------- aggancio alla pagina ----------
@@ -186,7 +210,6 @@
     // il valore del portafoglio cambia quando la pagina aggiorna ANDAMENTO
     const g = document.getElementById('guadagnoValore');
     if (g) new MutationObserver(() => setTimeout(render, 50)).observe(g, { childList: true, characterData: true, subtree: true });
-    window.addEventListener('resize', () => {}); // placeholder: nessun layout dipendente
   }
 
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);
